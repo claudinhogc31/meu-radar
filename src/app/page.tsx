@@ -423,7 +423,6 @@ export default function MeuRadarPage() {
             Conectado à sua API Shopee. Sem mensalidade.
           </div>
         </div>
-          Conectado à sua API Shopee. Sem mensalidade.
         </div>
       </aside>
 
