@@ -18,6 +18,16 @@ type OfferItem = {
 
 type TabKey = "radar" | "ads" | "studio" | "favoritos";
 
+const QUICK_NICHES = [
+  "organizador",
+  "achadinhos casa",
+  "beleza skincare",
+  "fone bluetooth",
+  "área externa",
+  "cozinha prática",
+  "prata 925",
+];
+
 function formatBRL(value: number) {
   return value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 }
@@ -36,7 +46,11 @@ export default function MeuRadarPage() {
   const [activeTab, setActiveTab] = useState<TabKey>("radar");
   const [keyword, setKeyword] = useState("");
   const [minCommission, setMinCommission] = useState(0);
-  const [sortBy, setSortBy] = useState<"score" | "commission" | "sales">("score");
+  const [minCommissionRate, setMinCommissionRate] = useState(0);
+  const [minPrice, setMinPrice] = useState(0);
+  const [maxPrice, setMaxPrice] = useState(0);
+  const [minRating, setMinRating] = useState(0);
+  const [sortBy, setSortBy] = useState<"score" | "commission" | "rate" | "sales">("score");
   const [items, setItems] = useState<OfferItem[]>([]);
   const [favorites, setFavorites] = useState<OfferItem[]>([]);
   const [selectedForStudio, setSelectedForStudio] = useState<OfferItem | null>(null);
@@ -62,8 +76,7 @@ export default function MeuRadarPage() {
     }
   }, [favorites]);
 
-  async function handleSearch(e?: React.FormEvent) {
-    if (e) e.preventDefault();
+  async function runSearch(searchTerm: string) {
     setLoading(true);
     setError(null);
 
@@ -71,7 +84,7 @@ export default function MeuRadarPage() {
       const res = await fetch("/api/shopee/offers", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ keyword, limit: 30 }),
+        body: JSON.stringify({ keyword: searchTerm, limit: 40 }),
       });
 
       const data = await res.json();
@@ -83,10 +96,29 @@ export default function MeuRadarPage() {
       const safeItems: OfferItem[] = Array.isArray(data?.items) ? data.items : [];
       setItems(safeItems);
     } catch {
-      setError("Erro de rede ao consultar a rota local. Verifique se o servidor está rodando.");
+      setError("Erro de rede ao consultar a rota local. Tente novamente.");
     } finally {
       setLoading(false);
     }
+  }
+
+  function handleSearch(e?: React.FormEvent) {
+    if (e) e.preventDefault();
+    runSearch(keyword);
+  }
+
+  function handleQuickNiche(niche: string) {
+    setKeyword(niche);
+    runSearch(niche);
+  }
+
+  function clearFilters() {
+    setMinCommission(0);
+    setMinCommissionRate(0);
+    setMinPrice(0);
+    setMaxPrice(0);
+    setMinRating(0);
+    setSortBy("score");
   }
 
   function toggleFavorite(item: OfferItem) {
@@ -113,9 +145,17 @@ export default function MeuRadarPage() {
     }
   }
 
+  function buildWhatsAppCopy(item: OfferItem) {
+    return `ACHADINHO NA SHOPEE!\n\n${item.productName}\nPor apenas: ${formatBRL(item.price)}\nAvaliacao: ${Number(item.rating || 0).toFixed(1)} estrelas (${Number(item.sales || 0)} vendidos)\n\nConfira aqui:\n${item.offerLink}`;
+  }
+
+  function buildReelsCopy(item: OfferItem) {
+    return `Achei isso na Shopee por ${formatBRL(item.price)} e precisei compartilhar!\n\n${item.productName}\nNota ${Number(item.rating || 0).toFixed(1)} estrelas.\n\nComenta "EU QUERO" que te mando o link agora!\n\n#achadinhosshopee #shopee #achadinhos #dicas`;
+  }
+
   function generateStudioScript(item: OfferItem, format: string) {
     const scripts: Record<string, string> = {
-      POV: `Vídeo UGC realista (8s, 9:16, público brasileiro). Formato POV: mãos abrindo e mostrando "${item.productName}" em uso real. Gancho nos primeiros 2 segundos: "Achei isso na Shopee por ${formatBRL(item.price)} e não achei que ia valer tanto". Destaque nota ${item.rating.toFixed(1)}★ e finalize com: "Comenta EU QUERO que te mando o link".`,
+      POV: `Vídeo UGC realista (8s, 9:16, público brasileiro). Formato POV: mãos abrindo e mostrando "${item.productName}" em uso real. Gancho nos primeiros 2 segundos: "Achei isso na Shopee por ${formatBRL(item.price)} e não achei que ia valer tanto". Destaque nota ${Number(item.rating || 0).toFixed(1)}★ e finalize com: "Comenta EU QUERO que te mando o link".`,
       "Hands-on": `Vídeo UGC 8s, 9:16. Close no produto "${item.productName}" sobre mesa iluminada, demonstrando o principal diferencial em 3 takes rápidos. Narração natural brasileira citando o preço de ${formatBRL(item.price)} e chamando para clicar no link ou comentar EU QUERO.`,
       "Selfie frontal": `Vídeo UGC 8s, 9:16. Criador em ambiente cotidiano falando para a câmera: "Parei de procurar porque achei ${item.productName} por ${formatBRL(item.price)} na Shopee". Mostra o produto em 2s e chama para comentar EU QUERO.`,
       Provador: `Vídeo UGC 8s, 9:16. Enquadramento de corpo/meio corpo testando "${item.productName}" em luz natural. Texto na tela: "Achadinho Shopee · ${formatBRL(item.price)}". CTA: "Comenta EU QUERO".`,
@@ -125,13 +165,27 @@ export default function MeuRadarPage() {
 
   const displayedItems = useMemo(() => {
     const base = activeTab === "favoritos" ? favorites : items;
-    const filtered = base.filter((i) => Number(i.commission || 0) >= minCommission);
+    const filtered = base.filter((i) => {
+      const price = Number(i.price || 0);
+      const comm = Number(i.commission || 0);
+      const rate = Number(i.commissionRate || 0);
+      const rating = Number(i.rating || 0);
+
+      if (comm < minCommission) return false;
+      if (rate < minCommissionRate) return false;
+      if (minPrice > 0 && price < minPrice) return false;
+      if (maxPrice > 0 && price > maxPrice) return false;
+      if (rating < minRating) return false;
+      return true;
+    });
+
     return [...filtered].sort((a, b) => {
       if (sortBy === "commission") return Number(b.commission || 0) - Number(a.commission || 0);
+      if (sortBy === "rate") return Number(b.commissionRate || 0) - Number(a.commissionRate || 0);
       if (sortBy === "sales") return Number(b.sales || 0) - Number(a.sales || 0);
       return Number(b.opportunityScore || 0) - Number(a.opportunityScore || 0);
     });
-  }, [activeTab, favorites, items, minCommission, sortBy]);
+  }, [activeTab, favorites, items, minCommission, minCommissionRate, minPrice, maxPrice, minRating, sortBy]);
 
   const stats = useMemo(() => {
     const list = displayedItems;
@@ -146,7 +200,7 @@ export default function MeuRadarPage() {
 
   return (
     <div className="min-h-screen bg-[#09090b] text-zinc-100 flex flex-col md:flex-row">
-      {/* Sidebar estilo suíte SaaS */}
+      {/* Sidebar */}
       <aside className="w-full md:w-64 bg-[#0f0f13] border-b md:border-b-0 md:border-r border-zinc-800/80 p-5 flex flex-col justify-between gap-6">
         <div className="space-y-6">
           <div className="flex items-center gap-3">
@@ -170,7 +224,7 @@ export default function MeuRadarPage() {
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id as TabKey)}
-                className={`text-left px-3 py-2.5 rounded-xl transition border ${
+                className={`text-left px-3 py-2.5 rounded-xl transition border cursor-pointer ${
                   activeTab === tab.id
                     ? "bg-orange-500/15 border-orange-500/40 text-orange-300"
                     : "bg-transparent border-transparent text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200"
@@ -184,7 +238,7 @@ export default function MeuRadarPage() {
         </div>
 
         <div className="hidden md:block text-[11px] text-zinc-500 border-t border-zinc-800/80 pt-4">
-          Conectado à sua API Shopee local. Sem mensalidade.
+          Conectado à sua API Shopee. Sem mensalidade.
         </div>
       </aside>
 
@@ -199,7 +253,7 @@ export default function MeuRadarPage() {
               {activeTab === "favoritos" && "Produtos Salvos"}
             </h1>
             <p className="text-sm text-zinc-400 mt-1">
-              {activeTab === "radar" && "Pare de postar no escuro: filtre por nota de oportunidade e comissão real."}
+              {activeTab === "radar" && "Filtre achados de alta comissão, copie o link e a copy pronta em 1 clique."}
               {activeTab === "ads" && "Abra a Biblioteca de Anúncios da Meta direto com as palavras do produto."}
               {activeTab === "studio" && "Escolha um formato pronto e copie o roteiro/prompt para gravar ou gerar com IA."}
               {activeTab === "favoritos" && "Lista local dos produtos que você marcou para monitorar e postar."}
@@ -229,45 +283,122 @@ export default function MeuRadarPage() {
           </section>
         )}
 
-        {/* Barra de busca e filtros */}
+        {/* Busca + Atalhos + Filtros avançados */}
         {(activeTab === "radar" || activeTab === "ads") && (
-          <form
-            onSubmit={handleSearch}
-            className="bg-[#121217] border border-zinc-800/80 p-4 rounded-2xl grid grid-cols-1 md:grid-cols-12 gap-3"
-          >
-            <input
-              type="text"
-              value={keyword}
-              onChange={(e) => setKeyword(e.target.value)}
-              placeholder="Buscar nicho ou produto (ex: prata 925, área externa, organizador)"
-              className="md:col-span-5 bg-zinc-950 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-sm outline-none focus:border-orange-500"
-            />
-            <input
-              type="number"
-              min={0}
-              step={1}
-              value={minCommission}
-              onChange={(e) => setMinCommission(Number(e.target.value) || 0)}
-              placeholder="Comissão mín. R$"
-              className="md:col-span-2 bg-zinc-950 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-sm outline-none focus:border-orange-500"
-            />
-            <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as "score" | "commission" | "sales")}
-              className="md:col-span-3 bg-zinc-950 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-sm outline-none focus:border-orange-500"
-            >
-              <option value="score">Ordenar: Maior Score</option>
-              <option value="commission">Ordenar: Maior Comissão</option>
-              <option value="sales">Ordenar: Mais Vendidos</option>
-            </select>
-            <button
-              type="submit"
-              disabled={loading}
-              className="md:col-span-2 bg-orange-500 hover:bg-orange-400 disabled:opacity-50 text-zinc-950 font-semibold rounded-xl px-4 py-2.5 text-sm transition cursor-pointer"
-            >
-              {loading ? "Buscando..." : "Escanear"}
-            </button>
-          </form>
+          <section className="bg-[#121217] border border-zinc-800/80 p-4 rounded-2xl space-y-4">
+            <form onSubmit={handleSearch} className="grid grid-cols-1 md:grid-cols-12 gap-3">
+              <input
+                type="text"
+                value={keyword}
+                onChange={(e) => setKeyword(e.target.value)}
+                placeholder="Buscar nicho ou produto (ex: prata 925, área externa, organizador)"
+                className="md:col-span-7 bg-zinc-950 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-sm outline-none focus:border-orange-500"
+              />
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as "score" | "commission" | "rate" | "sales")}
+                className="md:col-span-3 bg-zinc-950 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-sm outline-none focus:border-orange-500"
+              >
+                <option value="score">Ordenar: Maior Score</option>
+                <option value="commission">Ordenar: Maior Comissão (R$)</option>
+                <option value="rate">Ordenar: Maior Comissão (%)</option>
+                <option value="sales">Ordenar: Mais Vendidos</option>
+              </select>
+              <button
+                type="submit"
+                disabled={loading}
+                className="md:col-span-2 bg-orange-500 hover:bg-orange-400 disabled:opacity-50 text-zinc-950 font-semibold rounded-xl px-4 py-2.5 text-sm transition cursor-pointer"
+              >
+                {loading ? "Buscando..." : "Escanear"}
+              </button>
+            </form>
+
+            {/* Atalhos rápidos de nicho */}
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[11px] text-zinc-400 mr-1">Nichos rápidos:</span>
+              {QUICK_NICHES.map((niche) => (
+                <button
+                  key={niche}
+                  type="button"
+                  onClick={() => handleQuickNiche(niche)}
+                  className="text-[11px] px-2.5 py-1 rounded-full bg-zinc-900 border border-zinc-800 hover:border-orange-500/50 hover:text-orange-300 transition cursor-pointer"
+                >
+                  {niche}
+                </button>
+              ))}
+            </div>
+
+            {/* Filtros de elite */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 pt-2 border-t border-zinc-800/70">
+              <label className="space-y-1">
+                <span className="text-[10px] text-zinc-400 uppercase tracking-wider">Preço mín.</span>
+                <input
+                  type="number"
+                  min={0}
+                  value={minPrice || ""}
+                  onChange={(e) => setMinPrice(Number(e.target.value) || 0)}
+                  placeholder="R$ 0"
+                  className="w-full bg-zinc-950 border border-zinc-800 rounded-lg px-2.5 py-1.5 text-xs outline-none focus:border-orange-500"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-[10px] text-zinc-400 uppercase tracking-wider">Preço máx.</span>
+                <input
+                  type="number"
+                  min={0}
+                  value={maxPrice || ""}
+                  onChange={(e) => setMaxPrice(Number(e.target.value) || 0)}
+                  placeholder="Sem limite"
+                  className="w-full bg-zinc-950 border border-zinc-800 rounded-lg px-2.5 py-1.5 text-xs outline-none focus:border-orange-500"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-[10px] text-zinc-400 uppercase tracking-wider">Comissão mín.</span>
+                <input
+                  type="number"
+                  min={0}
+                  value={minCommission || ""}
+                  onChange={(e) => setMinCommission(Number(e.target.value) || 0)}
+                  placeholder="R$ 0"
+                  className="w-full bg-zinc-950 border border-zinc-800 rounded-lg px-2.5 py-1.5 text-xs outline-none focus:border-orange-500"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-[10px] text-zinc-400 uppercase tracking-wider">Taxa mín. (%)</span>
+                <input
+                  type="number"
+                  min={0}
+                  step={0.5}
+                  value={minCommissionRate || ""}
+                  onChange={(e) => setMinCommissionRate(Number(e.target.value) || 0)}
+                  placeholder="0%"
+                  className="w-full bg-zinc-950 border border-zinc-800 rounded-lg px-2.5 py-1.5 text-xs outline-none focus:border-orange-500"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-[10px] text-zinc-400 uppercase tracking-wider">Nota mín.</span>
+                <select
+                  value={minRating}
+                  onChange={(e) => setMinRating(Number(e.target.value) || 0)}
+                  className="w-full bg-zinc-950 border border-zinc-800 rounded-lg px-2 py-1.5 text-xs outline-none focus:border-orange-500"
+                >
+                  <option value={0}>Todas</option>
+                  <option value={4.5}>4.5★ +</option>
+                  <option value={4.7}>4.7★ +</option>
+                  <option value={4.9}>4.9★ +</option>
+                </select>
+              </label>
+              <div className="flex items-end">
+                <button
+                  type="button"
+                  onClick={clearFilters}
+                  className="w-full bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 rounded-lg px-2.5 py-1.5 text-xs cursor-pointer"
+                >
+                  Limpar filtros
+                </button>
+              </div>
+            </div>
+          </section>
         )}
 
         {error && (
@@ -281,7 +412,7 @@ export default function MeuRadarPage() {
           <section className="bg-[#121217] border border-zinc-800/80 rounded-2xl p-5 space-y-5">
             {!selectedForStudio ? (
               <p className="text-sm text-zinc-400">
-                Clique em <strong>&quot;Enviar pro Studio&quot;</strong> em qualquer produto no Radar ou Favoritos para gerar o roteiro pronto.
+                Clique em <strong>&quot;Studio&quot;</strong> em qualquer produto no Radar ou Favoritos para gerar o roteiro pronto.
               </p>
             ) : (
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -297,7 +428,7 @@ export default function MeuRadarPage() {
                   <div className="text-xs text-zinc-400">
                     {formatBRL(selectedForStudio.price)} · Comissão{" "}
                     <span className="text-emerald-400 font-semibold">
-                      {formatBRL(selectedForStudio.commission)}
+                      {formatBRL(selectedForStudio.commission)} ({Number(selectedForStudio.commissionRate || 0).toFixed(1)}%)
                     </span>
                   </div>
                 </div>
@@ -347,6 +478,13 @@ export default function MeuRadarPage() {
                       className="bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs px-4 py-2.5 rounded-xl cursor-pointer"
                     >
                       {copiedKey === "studio-script" ? "Roteiro copiado!" : "Copiar Roteiro"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => copyText(buildWhatsAppCopy(selectedForStudio), "studio-wa")}
+                      className="bg-zinc-800 hover:bg-zinc-700 text-xs px-4 py-2.5 rounded-xl cursor-pointer"
+                    >
+                      {copiedKey === "studio-wa" ? "Copy WA copiada!" : "Copy WhatsApp"}
                     </button>
                     {selectedForStudio.offerLink && (
                       <a
@@ -404,7 +542,9 @@ export default function MeuRadarPage() {
 
                     <div className="p-4 space-y-3">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-[11px] text-zinc-400 truncate">{item.shopName}</span>
+                        <span className="text-[11px] text-zinc-400 truncate">
+                          {item.shopName} · {Number(item.rating || 0).toFixed(1)}★
+                        </span>
                         <span className={`text-[10px] px-2 py-0.5 rounded-full border shrink-0 ${badge.cls}`}>
                           {badge.label}
                         </span>
@@ -420,7 +560,9 @@ export default function MeuRadarPage() {
                           <div className="font-semibold mt-0.5">{formatBRL(Number(item.price || 0))}</div>
                         </div>
                         <div className="bg-zinc-950 border border-zinc-800/70 p-2 rounded-xl">
-                          <div className="text-[10px] text-zinc-400">Comissão</div>
+                          <div className="text-[10px] text-zinc-400">
+                            Comissão ({Number(item.commissionRate || 0).toFixed(0)}%)
+                          </div>
                           <div className="font-semibold mt-0.5 text-emerald-400">
                             {formatBRL(Number(item.commission || 0))}
                           </div>
@@ -433,35 +575,62 @@ export default function MeuRadarPage() {
                     </div>
                   </div>
 
-                  <div className="p-4 pt-0 flex flex-wrap gap-2">
-                    {item.offerLink && (
+                  {/* Ações rápidas */}
+                  <div className="p-4 pt-0 space-y-2">
+                    <div className="grid grid-cols-3 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => copyText(item.offerLink, `link-${item.itemId}`)}
+                        className="text-[11px] font-medium bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 py-1.5 px-2 rounded-lg cursor-pointer"
+                      >
+                        {copiedKey === `link-${item.itemId}` ? "Copiado!" : "Copiar Link"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => copyText(buildWhatsAppCopy(item), `wa-${item.itemId}`)}
+                        className="text-[11px] font-medium bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 py-1.5 px-2 rounded-lg cursor-pointer"
+                      >
+                        {copiedKey === `wa-${item.itemId}` ? "Copiado!" : "Copy WA"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => copyText(buildReelsCopy(item), `reels-${item.itemId}`)}
+                        className="text-[11px] font-medium bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 py-1.5 px-2 rounded-lg cursor-pointer"
+                      >
+                        {copiedKey === `reels-${item.itemId}` ? "Copiado!" : "Copy Reels"}
+                      </button>
+                    </div>
+
+                    <div className="flex gap-1.5">
+                      {item.offerLink && (
+                        <a
+                          href={item.offerLink}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="flex-1 text-center text-xs font-medium bg-zinc-800 hover:bg-zinc-700 py-2 px-3 rounded-xl"
+                        >
+                          Abrir Shopee
+                        </a>
+                      )}
                       <a
-                        href={item.offerLink}
+                        href={buildMetaAdsUrl(item.productName)}
                         target="_blank"
                         rel="noreferrer"
-                        className="flex-1 text-center text-xs font-medium bg-zinc-800 hover:bg-zinc-700 py-2 px-3 rounded-xl"
+                        className="text-xs font-medium bg-zinc-800 hover:bg-zinc-700 py-2 px-3 rounded-xl"
                       >
-                        Abrir Shopee
+                        Meta Ads
                       </a>
-                    )}
-                    <a
-                      href={buildMetaAdsUrl(item.productName)}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="text-xs font-medium bg-zinc-800 hover:bg-zinc-700 py-2 px-3 rounded-xl"
-                    >
-                      Meta Ads
-                    </a>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedForStudio(item);
-                        setActiveTab("studio");
-                      }}
-                      className="text-xs font-semibold bg-orange-500/20 hover:bg-orange-500/30 text-orange-300 border border-orange-500/30 py-2 px-3 rounded-xl cursor-pointer"
-                    >
-                      Studio
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedForStudio(item);
+                          setActiveTab("studio");
+                        }}
+                        className="text-xs font-semibold bg-orange-500/20 hover:bg-orange-500/30 text-orange-300 border border-orange-500/30 py-2 px-3 rounded-xl cursor-pointer"
+                      >
+                        Studio
+                      </button>
+                    </div>
                   </div>
                 </article>
               );
