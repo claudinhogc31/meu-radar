@@ -151,6 +151,40 @@ export default function MeuRadarPage() {
 
   function removeSavedAd(id: string) {
     setSavedAds((prev) => prev.filter((a) => a.id !== id));
+  }function handleExportBackup() {
+    const payload = {
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      favorites,
+      savedAds,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {
+      type: "application/json",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `meuradar-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function handleImportBackup(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result || "{}"));
+        if (Array.isArray(parsed.favorites)) setFavorites(parsed.favorites);
+        if (Array.isArray(parsed.savedAds)) setSavedAds(parsed.savedAds);
+        alert("Backup restaurado com sucesso!");
+      } catch {
+        alert("Arquivo de backup inválido.");
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = "";
   }
 
   async function runSearch(searchTerm: string) {
@@ -363,6 +397,32 @@ export default function MeuRadarPage() {
         </div>
 
         <div className="hidden md:block text-[11px] text-zinc-500 border-t border-zinc-800/80 pt-4">
+        <div className="space-y-2 border-t border-zinc-800/80 pt-4">
+          <div className="text-[10px] uppercase tracking-wider text-zinc-500">
+            Backup (PC ↔ iPhone)
+          </div>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={handleExportBackup}
+              className="flex-1 text-[11px] bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 rounded-lg py-1.5 px-2 cursor-pointer"
+            >
+              Exportar
+            </button>
+            <label className="flex-1 text-center text-[11px] bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 rounded-lg py-1.5 px-2 cursor-pointer">
+              Importar
+              <input
+                type="file"
+                accept="application/json"
+                onChange={handleImportBackup}
+                className="hidden"
+              />
+            </label>
+          </div>
+          <div className="hidden md:block text-[11px] text-zinc-500 pt-1">
+            Conectado à sua API Shopee. Sem mensalidade.
+          </div>
+        </div>
           Conectado à sua API Shopee. Sem mensalidade.
         </div>
       </aside>
