@@ -25,6 +25,7 @@ type SavedAd = {
 };
 
 type TabKey = "radar" | "ads" | "studio" | "favoritos";
+type SortKey = "score" | "commission" | "rate" | "sales" | "competition";
 
 const QUICK_NICHES = [
   "organizador",
@@ -68,6 +69,16 @@ function getCompetitionBadge(sales: number) {
   };
 }
 
+function extractSection(text: string, startPattern: RegExp, endPattern?: RegExp) {
+  const startMatch = text.match(startPattern);
+  if (!startMatch || startMatch.index === undefined) return "";
+  const afterStart = text.slice(startMatch.index + startMatch[0].length).trim();
+  if (!endPattern) return afterStart.trim();
+  const endMatch = afterStart.match(endPattern);
+  if (!endMatch || endMatch.index === undefined) return afterStart.trim();
+  return afterStart.slice(0, endMatch.index).trim();
+}
+
 export default function MeuRadarPage() {
   const [activeTab, setActiveTab] = useState<TabKey>("radar");
   const [keyword, setKeyword] = useState("");
@@ -76,7 +87,8 @@ export default function MeuRadarPage() {
   const [minPrice, setMinPrice] = useState(0);
   const [maxPrice, setMaxPrice] = useState(0);
   const [minRating, setMinRating] = useState(0);
-  const [sortBy, setSortBy] = useState<"score" | "commission" | "rate" | "sales">("score");
+  const [onlyLowCompetition, setOnlyLowCompetition] = useState(false);
+  const [sortBy, setSortBy] = useState<SortKey>("score");
   const [items, setItems] = useState<OfferItem[]>([]);
   const [favorites, setFavorites] = useState<OfferItem[]>([]);
 
@@ -151,7 +163,9 @@ export default function MeuRadarPage() {
 
   function removeSavedAd(id: string) {
     setSavedAds((prev) => prev.filter((a) => a.id !== id));
-  }function handleExportBackup() {
+  }
+
+  function handleExportBackup() {
     const payload = {
       version: 1,
       exportedAt: new Date().toISOString(),
@@ -229,6 +243,7 @@ export default function MeuRadarPage() {
     setMinPrice(0);
     setMaxPrice(0);
     setMinRating(0);
+    setOnlyLowCompetition(false);
     setSortBy("score");
   }
 
@@ -249,7 +264,7 @@ export default function MeuRadarPage() {
   }
 
   function copyText(text: string, key: string) {
-    if (typeof navigator !== "undefined" && navigator.clipboard) {
+    if (typeof navigator !== "undefined" && navigator.clipboard && text) {
       navigator.clipboard.writeText(text);
       setCopiedKey(key);
       setTimeout(() => setCopiedKey(null), 1800);
@@ -307,6 +322,18 @@ export default function MeuRadarPage() {
     }
   }
 
+  const parsedAi = useMemo(() => {
+    if (!aiResult) return { hook: "", prompt: "", caption: "" };
+    const hook = extractSection(aiResult, /1\.\s*GANCHO[^\n]*:/i, /2\.\s*ROTEIRO/i);
+    const prompt = extractSection(
+      aiResult,
+      /5\.\s*PROMPT[^\n]*:/i,
+      /6\.\s*LEGENDA/i
+    );
+    const caption = extractSection(aiResult, /6\.\s*LEGENDA[^\n]*:/i);
+    return { hook, prompt, caption };
+  }, [aiResult]);
+
   const displayedItems = useMemo(() => {
     const base = activeTab === "favoritos" ? favorites : items;
     const filtered = base.filter((i) => {
@@ -314,7 +341,9 @@ export default function MeuRadarPage() {
       const comm = Number(i.commission || 0);
       const rate = Number(i.commissionRate || 0);
       const rating = Number(i.rating || 0);
+      const sales = Number(i.sales || 0);
 
+      if (onlyLowCompetition && sales >= 500) return false;
       if (comm < minCommission) return false;
       if (rate < minCommissionRate) return false;
       if (minPrice > 0 && price < minPrice) return false;
@@ -324,12 +353,24 @@ export default function MeuRadarPage() {
     });
 
     return [...filtered].sort((a, b) => {
+      if (sortBy === "competition") return Number(a.sales || 0) - Number(b.sales || 0);
       if (sortBy === "commission") return Number(b.commission || 0) - Number(a.commission || 0);
       if (sortBy === "rate") return Number(b.commissionRate || 0) - Number(a.commissionRate || 0);
       if (sortBy === "sales") return Number(b.sales || 0) - Number(a.sales || 0);
       return Number(b.opportunityScore || 0) - Number(a.opportunityScore || 0);
     });
-  }, [activeTab, favorites, items, minCommission, minCommissionRate, minPrice, maxPrice, minRating, sortBy]);
+  }, [
+    activeTab,
+    favorites,
+    items,
+    onlyLowCompetition,
+    minCommission,
+    minCommissionRate,
+    minPrice,
+    maxPrice,
+    minRating,
+    sortBy,
+  ]);
 
   const stats = useMemo(() => {
     const list = displayedItems;
@@ -396,7 +437,6 @@ export default function MeuRadarPage() {
           </nav>
         </div>
 
-        <div className="hidden md:block text-[11px] text-zinc-500 border-t border-zinc-800/80 pt-4">
         <div className="space-y-2 border-t border-zinc-800/80 pt-4">
           <div className="text-[10px] uppercase tracking-wider text-zinc-500">
             Backup (PC ↔ iPhone)
@@ -423,7 +463,6 @@ export default function MeuRadarPage() {
             Conectado à sua API Shopee. Sem mensalidade.
           </div>
         </div>
-        </div>
       </aside>
 
       {/* Conteúdo principal */}
@@ -437,9 +476,9 @@ export default function MeuRadarPage() {
               {activeTab === "favoritos" && "Produtos Salvos"}
             </h1>
             <p className="text-sm text-zinc-400 mt-1">
-              {activeTab === "radar" && "Filtre achados de alta comissão, copie o link e a copy pronta em 1 clique."}
+              {activeTab === "radar" && "Filtre achados de alta comissão e menor concorrência, copie o link e a copy em 1 clique."}
               {activeTab === "ads" && "Abra a Biblioteca de Anúncios da Meta direto com as palavras do produto."}
-              {activeTab === "studio" && "Escolha um formato pronto e copie o roteiro/prompt para gravar ou gerar com IA."}
+              {activeTab === "studio" && "Gere roteiros com IA, veja a prévia 9:16 estilo Shopee Vídeo e copie por bloco."}
               {activeTab === "favoritos" && "Lista local dos produtos que você marcou para monitorar e postar."}
             </p>
           </div>
@@ -480,10 +519,11 @@ export default function MeuRadarPage() {
               />
               <select
                 value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as "score" | "commission" | "rate" | "sales")}
+                onChange={(e) => setSortBy(e.target.value as SortKey)}
                 className="md:col-span-3 bg-zinc-950 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-sm outline-none focus:border-orange-500"
               >
                 <option value="score">Ordenar: Maior Score</option>
+                <option value="competition">Ordenar: Menor concorrência</option>
                 <option value="commission">Ordenar: Maior Comissão (R$)</option>
                 <option value="rate">Ordenar: Maior Comissão (%)</option>
                 <option value="sales">Ordenar: Mais Vendidos</option>
@@ -497,7 +537,7 @@ export default function MeuRadarPage() {
               </button>
             </form>
 
-            {/* Atalhos rápidos de nicho */}
+            {/* Atalhos rápidos de nicho + toggle baixa concorrência */}
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-[11px] text-zinc-400 mr-1">Nichos rápidos:</span>
               {QUICK_NICHES.map((niche) => (
@@ -510,6 +550,17 @@ export default function MeuRadarPage() {
                   {niche}
                 </button>
               ))}
+              <button
+                type="button"
+                onClick={() => setOnlyLowCompetition((prev) => !prev)}
+                className={`text-[11px] px-3 py-1 rounded-full border transition cursor-pointer ml-auto ${
+                  onlyLowCompetition
+                    ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40 font-semibold"
+                    : "bg-zinc-900 text-zinc-300 border-zinc-800 hover:border-emerald-500/40"
+                }`}
+              >
+                {onlyLowCompetition ? "✓ Só baixa concorrência (<500)" : "Só baixa concorrência"}
+              </button>
             </div>
 
             {/* Filtros de elite */}
@@ -591,7 +642,7 @@ export default function MeuRadarPage() {
           </div>
         )}
 
-        {/* ABA ADS: CENTRAL DE ESPIONAGEM */}
+        {/* ABA ADS */}
         {activeTab === "ads" && (
           <section className="space-y-4">
             <div className="bg-[#121217] border border-zinc-800/80 rounded-2xl p-5 space-y-4">
@@ -715,26 +766,58 @@ export default function MeuRadarPage() {
                 Clique em <strong>&quot;Studio&quot;</strong> em qualquer produto no Radar ou Favoritos para gerar o roteiro pronto.
               </p>
             ) : (
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                <div className="space-y-3">
-                  {selectedForStudio.imageUrl && (
-                    <img
-                      src={selectedForStudio.imageUrl}
-                      alt={selectedForStudio.productName}
-                      className="w-full h-56 object-cover rounded-xl bg-zinc-900"
-                    />
-                  )}
-                  <h2 className="font-semibold text-sm">{selectedForStudio.productName}</h2>
-                  <div className="text-xs text-zinc-400">
-                    {formatBRL(selectedForStudio.price)} · Comissão{" "}
-                    <span className="text-emerald-400 font-semibold">
-                      {formatBRL(selectedForStudio.commission)} (
-                      {Number(selectedForStudio.commissionRate || 0).toFixed(1)}%)
-                    </span>
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                {/* Coluna 1: Prévia 9:16 estilo Shopee Vídeo */}
+                <div className="lg:col-span-4 flex flex-col items-center space-y-3">
+                  <div className="w-full max-w-[270px] aspect-[9/16] rounded-[28px] border-2 border-zinc-700 bg-zinc-950 overflow-hidden relative shadow-2xl flex flex-col justify-between p-4">
+                    {selectedForStudio.imageUrl ? (
+                      <img
+                        src={selectedForStudio.imageUrl}
+                        alt={selectedForStudio.productName}
+                        className="absolute inset-0 w-full h-full object-cover opacity-55"
+                      />
+                    ) : null}
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/95 via-black/30 to-black/60" />
+
+                    <div className="relative z-10 flex items-center justify-between text-[10px]">
+                      <span className="px-2 py-0.5 rounded-full bg-orange-500 text-zinc-950 font-bold">
+                        SHOPEE VÍDEO
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full bg-black/60 text-zinc-200 border border-white/15">
+                        {studioFormat}
+                      </span>
+                    </div>
+
+                    <div className="relative z-10 space-y-2.5">
+                      <div className="text-[11px] font-semibold text-amber-300 line-clamp-2 bg-black/55 border border-amber-400/30 rounded-lg px-2.5 py-1.5">
+                        {parsedAi.hook ||
+                          `Achei por ${formatBRL(selectedForStudio.price)} · Comenta EU QUERO!`}
+                      </div>
+                      <div className="space-y-1">
+                        <div className="text-xs font-bold text-white line-clamp-2">
+                          {selectedForStudio.productName}
+                        </div>
+                        <div className="flex items-center gap-2 text-[11px]">
+                          <span className="text-orange-400 font-bold">
+                            {formatBRL(selectedForStudio.price)}
+                          </span>
+                          <span className="text-emerald-300">
+                            +{formatBRL(selectedForStudio.commission)} com.
+                          </span>
+                        </div>
+                      </div>
+                      <div className="w-full py-2 rounded-xl bg-orange-500 text-zinc-950 text-center text-[11px] font-bold">
+                        Ver oferta na Shopee
+                      </div>
+                    </div>
+                  </div>
+                  <div className="text-[11px] text-zinc-400 text-center">
+                    Prévia 9:16 do gancho, preço e CTA antes de gravar.
                   </div>
                 </div>
 
-                <div className="lg:col-span-2 space-y-4">
+                {/* Coluna 2: Controles + IA */}
+                <div className="lg:col-span-8 space-y-4">
                   <div>
                     <div className="text-xs uppercase tracking-wider text-zinc-400 mb-2">Formato</div>
                     <div className="flex flex-wrap gap-2">
@@ -757,11 +840,11 @@ export default function MeuRadarPage() {
 
                   <div>
                     <div className="text-xs uppercase tracking-wider text-zinc-400 mb-2">
-                      Roteiro / Prompt pronto
+                      Roteiro / Prompt base
                     </div>
                     <textarea
                       readOnly
-                      rows={5}
+                      rows={4}
                       value={generateStudioScript(selectedForStudio, studioFormat)}
                       className="w-full bg-zinc-950 border border-zinc-800 rounded-xl p-3 text-sm text-zinc-200 outline-none"
                     />
@@ -814,22 +897,45 @@ export default function MeuRadarPage() {
                   )}
 
                   {aiResult && (
-                    <div className="space-y-2 pt-2">
-                      <div className="flex items-center justify-between">
+                    <div className="space-y-2.5 pt-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-xs uppercase tracking-wider text-orange-300 font-semibold">
                           Pacote Criativo gerado por IA
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => copyText(aiResult, "studio-ai")}
-                          className="text-[11px] bg-zinc-800 hover:bg-zinc-700 px-3 py-1 rounded-lg cursor-pointer"
-                        >
-                          {copiedKey === "studio-ai" ? "Copiado!" : "Copiar tudo"}
-                        </button>
+                        <div className="flex flex-wrap gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => copyText(parsedAi.hook || aiResult, "ai-hook")}
+                            className="text-[11px] bg-zinc-800 hover:bg-zinc-700 px-2.5 py-1 rounded-lg cursor-pointer"
+                          >
+                            {copiedKey === "ai-hook" ? "Gancho copiado!" : "Copiar Gancho"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => copyText(parsedAi.prompt || aiResult, "ai-prompt")}
+                            className="text-[11px] bg-zinc-800 hover:bg-zinc-700 px-2.5 py-1 rounded-lg cursor-pointer"
+                          >
+                            {copiedKey === "ai-prompt" ? "Prompt copiado!" : "Copiar Prompt IA"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => copyText(parsedAi.caption || aiResult, "ai-caption")}
+                            className="text-[11px] bg-zinc-800 hover:bg-zinc-700 px-2.5 py-1 rounded-lg cursor-pointer"
+                          >
+                            {copiedKey === "ai-caption" ? "Legenda copiada!" : "Copiar Legenda"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => copyText(aiResult, "studio-ai")}
+                            className="text-[11px] bg-orange-500/20 text-orange-300 border border-orange-500/30 hover:bg-orange-500/30 px-2.5 py-1 rounded-lg cursor-pointer"
+                          >
+                            {copiedKey === "studio-ai" ? "Tudo copiado!" : "Copiar tudo"}
+                          </button>
+                        </div>
                       </div>
                       <textarea
                         readOnly
-                        rows={14}
+                        rows={13}
                         value={aiResult}
                         className="w-full bg-zinc-950 border border-orange-500/30 rounded-xl p-3.5 text-xs text-zinc-200 leading-relaxed outline-none"
                       />
@@ -982,4 +1088,4 @@ export default function MeuRadarPage() {
       </main>
     </div>
   );
-  }
+}
