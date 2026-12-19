@@ -28,6 +28,15 @@ const QUICK_NICHES = [
   "prata 925",
 ];
 
+const META_SPY_TERMS = [
+  { label: 'Comenta "EU QUERO"', query: "comenta eu quero shopee" },
+  { label: "Achadinhos Shopee", query: "achadinhos shopee" },
+  { label: "Grupo de Achadinhos", query: "grupo de achadinhos whatsapp" },
+  { label: "Link na Bio", query: "link na bio shopee" },
+  { label: "Oferta Relâmpago", query: "oferta relampago shopee" },
+  { label: "Casa & Cozinha", query: "achadinho cozinha shopee" },
+];
+
 function formatBRL(value: number) {
   return value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 }
@@ -53,6 +62,53 @@ export default function MeuRadarPage() {
   const [sortBy, setSortBy] = useState<"score" | "commission" | "rate" | "sales">("score");
   const [items, setItems] = useState<OfferItem[]>([]);
   const [favorites, setFavorites] = useState<OfferItem[]>([]);
+  const [savedAds, setSavedAds] = useState<
+  { id: string; advertiser: string; copy: string; url: string; daysActive: string }[]
+>([]);
+const [adAdvertiser, setAdAdvertiser] = useState("");
+const [adCopy, setAdCopy] = useState("");
+const [adUrl, setAdUrl] = useState("");
+const [adDays, setAdDays] = useState("");
+
+useEffect(() => {
+  try {
+    const raw = localStorage.getItem("meu_radar_saved_ads");
+    if (raw) setSavedAds(JSON.parse(raw));
+  } catch {
+    // ignora erro de leitura
+  }
+}, []);
+
+useEffect(() => {
+  try {
+    localStorage.setItem("meu_radar_saved_ads", JSON.stringify(savedAds));
+  } catch {
+    // ignora erro de escrita
+  }
+}, [savedAds]);
+
+function handleSaveAd(e: React.FormEvent) {
+  e.preventDefault();
+  if (!adAdvertiser.trim() && !adCopy.trim()) return;
+  setSavedAds((prev) => [
+    {
+      id: String(Date.now()),
+      advertiser: adAdvertiser.trim() || "Anunciante",
+      copy: adCopy.trim(),
+      url: adUrl.trim(),
+      daysActive: adDays.trim() || "0",
+    },
+    ...prev,
+  ]);
+  setAdAdvertiser("");
+  setAdCopy("");
+  setAdUrl("");
+  setAdDays("");
+}
+
+function removeSavedAd(id: string) {
+  setSavedAds((prev) => prev.filter((a) => a.id !== id));
+}
   const [selectedForStudio, setSelectedForStudio] = useState<OfferItem | null>(null);
   const [studioFormat, setStudioFormat] = useState("POV");
   const [loading, setLoading] = useState(false);
@@ -406,7 +462,119 @@ export default function MeuRadarPage() {
             {error}
           </div>
         )}
+      {/* ABA ADS: CENTRAL DE ESPIONAGEM */}
+{activeTab === "ads" && (
+  <section className="space-y-4">
+    <div className="bg-[#121217] border border-zinc-800/80 rounded-2xl p-5 space-y-4">
+      <div>
+        <h2 className="font-semibold text-sm">Atalhos de espionagem na Biblioteca da Meta (Brasil)</h2>
+        <p className="text-xs text-zinc-400 mt-0.5">
+          Clique para abrir anúncios ativos com os termos mais usados por afiliadas e grupos de achadinhos.
+        </p>
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+        {META_SPY_TERMS.map((term) => {
+          const url = `https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=BR&q=${encodeURIComponent(term.query)}&search_type=keyword_unordered`;
+          return (
+            <a
+              key={term.query}
+              href={url}
+              target="_blank"
+              rel="noreferrer"
+              className="flex items-center justify-between bg-zinc-950 hover:bg-zinc-900 border border-zinc-800 hover:border-orange-500/40 rounded-xl px-3.5 py-2.5 text-xs transition"
+            >
+              <span className="font-medium text-zinc-200">{term.label}</span>
+              <span className="text-orange-400">Abrir →</span>
+            </a>
+          );
+        })}
+      </div>
+    </div>
 
+    <div className="bg-[#121217] border border-zinc-800/80 rounded-2xl p-5 space-y-4">
+      <div>
+        <h2 className="font-semibold text-sm">Salvar referência de anúncio (seu Swipe File)</h2>
+        <p className="text-xs text-zinc-400 mt-0.5">
+          Achou um anúncio bom rodando há muito tempo? Salve aqui para modelar depois.
+        </p>
+      </div>
+      <form onSubmit={handleSaveAd} className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
+        <input
+          type="text"
+          value={adAdvertiser}
+          onChange={(e) => setAdAdvertiser(e.target.value)}
+          placeholder="Anunciante (ex: Casa Achados)"
+          className="md:col-span-3 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-orange-500"
+        />
+        <input
+          type="text"
+          value={adDays}
+          onChange={(e) => setAdDays(e.target.value)}
+          placeholder="Dias no ar (ex: 120)"
+          className="md:col-span-2 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-orange-500"
+        />
+        <input
+          type="url"
+          value={adUrl}
+          onChange={(e) => setAdUrl(e.target.value)}
+          placeholder="Link do anúncio (opcional)"
+          className="md:col-span-5 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-orange-500"
+        />
+        <button
+          type="submit"
+          className="md:col-span-2 bg-orange-500 hover:bg-orange-400 text-zinc-950 font-semibold rounded-xl px-3 py-2 text-xs cursor-pointer"
+        >
+          Salvar Ad
+        </button>
+        <input
+          type="text"
+          value={adCopy}
+          onChange={(e) => setAdCopy(e.target.value)}
+          placeholder='Copy do anúncio (ex: "Comprei na Shopee, comenta EU QUERO...")'
+          className="md:col-span-12 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs outline-none focus:border-orange-500"
+        />
+      </form>
+
+      {savedAds.length > 0 && (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2">
+          {savedAds.map((ad) => (
+            <div
+              key={ad.id}
+              className="bg-zinc-950 border border-zinc-800 rounded-xl p-3.5 space-y-2"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-zinc-100">{ad.advertiser}</span>
+                <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                  {ad.daysActive}d no ar
+                </span>
+              </div>
+              {ad.copy && <p className="text-xs text-zinc-400">{ad.copy}</p>}
+              <div className="flex gap-2 pt-1">
+                {ad.url && (
+                  <a
+                    href={ad.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-[11px] bg-zinc-800 hover:bg-zinc-700 px-2.5 py-1 rounded-lg"
+                  >
+                    Abrir link
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={() => removeSavedAd(ad.id)}
+                  className="text-[11px] text-rose-300 hover:text-rose-200 px-2 py-1 cursor-pointer"
+                >
+                  Remover
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  </section>
+)}
         {/* ABA STUDIO */}
         {activeTab === "studio" && (
           <section className="bg-[#121217] border border-zinc-800/80 rounded-2xl p-5 space-y-5">
