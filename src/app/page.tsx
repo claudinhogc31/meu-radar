@@ -11,13 +11,33 @@ type Sale = {
   purchaseTime: number | null;
 };
 
-type ApiResponse = {
+type SalesResponse = {
   days: number;
   count: number;
   totalCommission: number;
   totalSalesValue: number;
   sales: Sale[];
   error?: string | object;
+};
+
+type ProductOffer = {
+  itemId: string;
+  productName: string;
+  imageUrl: string;
+  price: number;
+  commissionRate: number;
+  commissionValue: number;
+  sales: number;
+  offerLink: string;
+  shopName: string;
+};
+
+type StudioResult = {
+  hook: string;
+  script: string;
+  videoPrompt: string;
+  caption: string;
+  source: string;
 };
 
 const formatBRL = (value: number) =>
@@ -30,143 +50,391 @@ const statusStyle: Record<string, string> = {
 };
 
 export default function Home() {
-  const [days, setDays] = useState<number>(7);
-  const [data, setData] = useState<ApiResponse | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [tab, setTab] = useState<"vendas" | "radar">("vendas");
 
-  const loadData = useCallback(async (selectedDays: number) => {
-    setLoading(true);
-    setErrorMsg(null);
+  // Estado de Vendas
+  const [days, setDays] = useState<number>(7);
+  const [salesData, setSalesData] = useState<SalesResponse | null>(null);
+  const [loadingSales, setLoadingSales] = useState<boolean>(true);
+  const [salesError, setSalesError] = useState<string | null>(null);
+
+  // Estado do Radar
+  const [keyword, setKeyword] = useState<string>("");
+  const [products, setProducts] = useState<ProductOffer[]>([]);
+  const [loadingRadar, setLoadingRadar] = useState<boolean>(false);
+  const [radarError, setRadarError] = useState<string | null>(null);
+
+  // Estado do Studio UGC
+  const [selectedProduct, setSelectedProduct] = useState<ProductOffer | null>(null);
+  const [format, setFormat] = useState<string>("POV");
+  const [duration, setDuration] = useState<string>("15s");
+  const [studio, setStudio] = useState<StudioResult | null>(null);
+  const [loadingStudio, setLoadingStudio] = useState<boolean>(false);
+
+  const loadSales = useCallback(async (selectedDays: number) => {
+    setLoadingSales(true);
+    setSalesError(null);
     try {
       const res = await fetch(`/api/shopee?days=${selectedDays}`, { cache: "no-store" });
-      const json: ApiResponse = await res.json();
+      const json: SalesResponse = await res.json();
       if (!res.ok) {
-        setErrorMsg(
-          typeof json.error === "string"
-            ? json.error
-            : JSON.stringify(json.error || "Erro ao carregar dados")
+        setSalesError(
+          typeof json.error === "string" ? json.error : JSON.stringify(json.error || "Erro")
         );
-        setData(null);
+        setSalesData(null);
       } else {
-        setData(json);
+        setSalesData(json);
       }
     } catch {
-      setErrorMsg("Falha de conexão com a API interna.");
+      setSalesError("Falha ao buscar vendas.");
     } finally {
-      setLoading(false);
+      setLoadingSales(false);
+    }
+  }, []);
+
+  const loadRadar = useCallback(async (queryText: string) => {
+    setLoadingRadar(true);
+    setRadarError(null);
+    try {
+      const res = await fetch(`/api/radar?q=${encodeURIComponent(queryText)}&limit=20`, {
+        cache: "no-store",
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setRadarError(
+          typeof json.error === "string" ? json.error : JSON.stringify(json.error || "Erro no radar")
+        );
+        setProducts([]);
+      } else {
+        setProducts(json.products || []);
+      }
+    } catch {
+      setRadarError("Falha ao buscar produtos na Shopee.");
+    } finally {
+      setLoadingRadar(false);
     }
   }, []);
 
   useEffect(() => {
-    loadData(days);
-  }, [days, loadData]);
+    loadSales(days);
+  }, [days, loadSales]);
+
+  useEffect(() => {
+    if (tab === "radar" && products.length === 0 && !loadingRadar) {
+      loadRadar(keyword);
+    }
+  }, [tab, products.length, loadingRadar, loadRadar, keyword]);
+
+  async function generateStudio(item: ProductOffer, nextFormat = format, nextDuration = duration) {
+    setSelectedProduct(item);
+    setLoadingStudio(true);
+    setStudio(null);
+    try {
+      const res = await fetch("/api/studio", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          productName: item.productName,
+          price: item.price,
+          commissionRate: item.commissionRate,
+          format: nextFormat,
+          duration: nextDuration,
+        }),
+      });
+      const data = await res.json();
+      setStudio(data);
+    } finally {
+      setLoadingStudio(false);
+    }
+  }
 
   return (
     <main className="min-h-screen bg-zinc-950 text-zinc-100 px-4 py-6 max-w-2xl mx-auto font-sans">
-      <header className="flex items-center justify-between mb-6">
+      <header className="flex items-center justify-between mb-5">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">MeuRadar</h1>
-          <p className="text-sm text-zinc-400">Painel de Afiliados Shopee</p>
+          <p className="text-sm text-zinc-400">Afiliados Shopee • Vendas & Radar</p>
         </div>
         <button
-          onClick={() => loadData(days)}
+          onClick={() => (tab === "vendas" ? loadSales(days) : loadRadar(keyword))}
           className="px-3.5 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-sm font-medium transition active:scale-95"
         >
           Atualizar
         </button>
       </header>
 
-      <div className="flex gap-2 mb-6">
-        {[
-          { label: "24h", value: 1 },
-          { label: "7 dias", value: 7 },
-          { label: "30 dias", value: 30 },
-        ].map((opt) => (
-          <button
-            key={opt.value}
-            onClick={() => setDays(opt.value)}
-            className={`px-4 py-2 rounded-xl text-sm font-medium transition ${
-              days === opt.value
-                ? "bg-orange-500 text-white"
-                : "bg-zinc-900 text-zinc-400 border border-zinc-800 hover:text-zinc-200"
-            }`}
-          >
-            {opt.label}
-          </button>
-        ))}
+      <div className="grid grid-cols-2 gap-2 p-1 rounded-2xl bg-zinc-900 border border-zinc-800 mb-6">
+        <button
+          onClick={() => setTab("vendas")}
+          className={`py-2.5 rounded-xl text-sm font-semibold transition ${
+            tab === "vendas" ? "bg-orange-500 text-white" : "text-zinc-400 hover:text-zinc-200"
+          }`}
+        >
+          Vendas
+        </button>
+        <button
+          onClick={() => setTab("radar")}
+          className={`py-2.5 rounded-xl text-sm font-semibold transition ${
+            tab === "radar" ? "bg-orange-500 text-white" : "text-zinc-400 hover:text-zinc-200"
+          }`}
+        >
+          Radar de Produtos
+        </button>
       </div>
 
-      {errorMsg && (
-        <div className="mb-6 p-4 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-sm">
-          {errorMsg}
-        </div>
-      )}
-
-      <section className="grid grid-cols-2 gap-3 mb-6">
-        <div className="p-4 rounded-2xl bg-zinc-900 border border-zinc-800">
-          <p className="text-xs text-zinc-400 mb-1">Comissão estimada</p>
-          <p className="text-2xl font-bold text-emerald-400">
-            {loading ? "..." : formatBRL(data?.totalCommission || 0)}
-          </p>
-        </div>
-        <div className="p-4 rounded-2xl bg-zinc-900 border border-zinc-800">
-          <p className="text-xs text-zinc-400 mb-1">Vendas no período</p>
-          <p className="text-2xl font-bold text-zinc-100">
-            {loading ? "..." : data?.count ?? 0}
-          </p>
-        </div>
-      </section>
-
-      <section className="space-y-3">
-        <h2 className="text-sm font-semibold text-zinc-400 uppercase tracking-wider">
-          Últimas conversões
-        </h2>
-
-        {loading && (
-          <div className="p-6 text-center text-zinc-500 text-sm bg-zinc-900 rounded-2xl border border-zinc-800">
-            Consultando Shopee...
+      {tab === "vendas" ? (
+        <>
+          <div className="flex gap-2 mb-6">
+            {[
+              { label: "24h", value: 1 },
+              { label: "7 dias", value: 7 },
+              { label: "30 dias", value: 30 },
+            ].map((opt) => (
+              <button
+                key={opt.value}
+                onClick={() => setDays(opt.value)}
+                className={`px-4 py-2 rounded-xl text-sm font-medium transition ${
+                  days === opt.value
+                    ? "bg-zinc-100 text-zinc-950"
+                    : "bg-zinc-900 text-zinc-400 border border-zinc-800 hover:text-zinc-200"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
           </div>
-        )}
 
-        {!loading && !errorMsg && data?.sales.length === 0 && (
-          <div className="p-6 text-center text-zinc-500 text-sm bg-zinc-900 rounded-2xl border border-zinc-800">
-            Nenhuma venda encontrada nos últimos {days} dia(s).
-          </div>
-        )}
+          {salesError && (
+            <div className="mb-6 p-4 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-sm">
+              {salesError}
+            </div>
+          )}
 
-        {!loading &&
-          data?.sales.map((sale) => (
-            <article
-              key={sale.id}
-              className="p-4 rounded-2xl bg-zinc-900 border border-zinc-800 flex flex-col gap-2"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <h3 className="text-sm font-medium text-zinc-100 line-clamp-2">
-                  {sale.itemName}
-                </h3>
-                <span
-                  className={`shrink-0 text-[11px] font-semibold px-2.5 py-0.5 rounded-full border ${
-                    statusStyle[sale.status] || "bg-zinc-800 text-zinc-300 border-zinc-700"
-                  }`}
+          <section className="grid grid-cols-2 gap-3 mb-6">
+            <div className="p-4 rounded-2xl bg-zinc-900 border border-zinc-800">
+              <p className="text-xs text-zinc-400 mb-1">Comissão estimada</p>
+              <p className="text-2xl font-bold text-emerald-400">
+                {loadingSales ? "..." : formatBRL(salesData?.totalCommission || 0)}
+              </p>
+            </div>
+            <div className="p-4 rounded-2xl bg-zinc-900 border border-zinc-800">
+              <p className="text-xs text-zinc-400 mb-1">Vendas no período</p>
+              <p className="text-2xl font-bold text-zinc-100">
+                {loadingSales ? "..." : salesData?.count ?? 0}
+              </p>
+            </div>
+          </section>
+
+          <section className="space-y-3">
+            <h2 className="text-sm font-semibold text-zinc-400 uppercase tracking-wider">
+              Últimas conversões
+            </h2>
+
+            {loadingSales && (
+              <div className="p-6 text-center text-zinc-500 text-sm bg-zinc-900 rounded-2xl border border-zinc-800">
+                Consultando Shopee...
+              </div>
+            )}
+
+            {!loadingSales && !salesError && salesData?.sales.length === 0 && (
+              <div className="p-6 text-center text-zinc-500 text-sm bg-zinc-900 rounded-2xl border border-zinc-800">
+                Nenhuma venda encontrada nos últimos {days} dia(s).
+              </div>
+            )}
+
+            {!loadingSales &&
+              salesData?.sales.map((sale) => (
+                <article
+                  key={sale.id}
+                  className="p-4 rounded-2xl bg-zinc-900 border border-zinc-800 flex flex-col gap-2"
                 >
-                  {sale.status}
-                </span>
+                  <div className="flex items-start justify-between gap-3">
+                    <h3 className="text-sm font-medium text-zinc-100 line-clamp-2">
+                      {sale.itemName}
+                    </h3>
+                    <span
+                      className={`shrink-0 text-[11px] font-semibold px-2.5 py-0.5 rounded-full border ${
+                        statusStyle[sale.status] || "bg-zinc-800 text-zinc-300 border-zinc-700"
+                      }`}
+                    >
+                      {sale.status}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-xs text-zinc-400">
+                    <span>Pedido: {formatBRL(sale.price)}</span>
+                    <span className="text-sm font-semibold text-emerald-400">
+                      + {formatBRL(sale.commission)}
+                    </span>
+                  </div>
+                  {sale.purchaseTime && (
+                    <p className="text-[11px] text-zinc-500">
+                      {new Date(sale.purchaseTime).toLocaleString("pt-BR")}
+                    </p>
+                  )}
+                </article>
+              ))}
+          </section>
+        </>
+      ) : (
+        <section className="space-y-4">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              loadRadar(keyword);
+            }}
+            className="flex gap-2"
+          >
+            <input
+              type="text"
+              value={keyword}
+              onChange={(e) => setKeyword(e.target.value)}
+              placeholder="Buscar nicho (ex: cabo usb-c, fone, cozinha)"
+              className="flex-1 px-4 py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-orange-500"
+            />
+            <button
+              type="submit"
+              className="px-4 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-sm font-semibold text-white"
+            >
+              Buscar
+            </button>
+          </form>
+
+          {radarError && (
+            <div className="p-4 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-sm">
+              {radarError}
+            </div>
+          )}
+
+          {loadingRadar && (
+            <div className="p-6 text-center text-zinc-500 text-sm bg-zinc-900 rounded-2xl border border-zinc-800">
+              Buscando oportunidades na Shopee...
+            </div>
+          )}
+
+          <div className="space-y-3">
+            {products.map((item) => (
+              <article
+                key={item.itemId}
+                className="p-4 rounded-2xl bg-zinc-900 border border-zinc-800 flex gap-3"
+              >
+                {item.imageUrl && (
+                  <img
+                    src={item.imageUrl}
+                    alt={item.productName}
+                    className="w-20 h-20 rounded-xl object-cover shrink-0 bg-zinc-800"
+                  />
+                )}
+                <div className="flex-1 min-w-0">
+                  <h3 className="text-sm font-medium text-zinc-100 line-clamp-2">
+                    {item.productName}
+                  </h3>
+                  <div className="flex flex-wrap gap-2 mt-2 text-xs">
+                    <span className="px-2 py-0.5 rounded-md bg-zinc-800 text-zinc-300">
+                      {formatBRL(item.price)}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-400 font-semibold">
+                      {item.commissionRate.toFixed(1)}% ({formatBRL(item.commissionValue)})
+                    </span>
+                    <span className="px-2 py-0.5 rounded-md bg-zinc-800 text-zinc-400">
+                      {item.sales} vendas
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-2 mt-3">
+                    <button
+                      onClick={() => generateStudio(item)}
+                      className="px-3 py-1.5 rounded-lg bg-orange-500/20 text-orange-300 border border-orange-500/30 text-xs font-medium hover:bg-orange-500/30"
+                    >
+                      Gerar roteiro & prompt
+                    </button>
+                    {item.offerLink && (
+                      <a
+                        href={item.offerLink}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="px-3 py-1.5 rounded-lg bg-zinc-800 text-zinc-200 text-xs font-medium hover:bg-zinc-700"
+                      >
+                        Abrir oferta
+                      </a>
+                    )}
+                  </div>
+                </div>
+              </article>
+            ))}
+          </div>
+
+          {selectedProduct && (
+            <div className="p-4 rounded-2xl bg-zinc-900 border border-orange-500/40 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold text-orange-300">
+                  Studio UGC • {selectedProduct.productName}
+                </h3>
+                <button
+                  onClick={() => setSelectedProduct(null)}
+                  className="text-xs text-zinc-400 hover:text-zinc-200"
+                >
+                  Fechar
+                </button>
               </div>
-              <div className="flex items-center justify-between text-xs text-zinc-400">
-                <span>Pedido: {formatBRL(sale.price)}</span>
-                <span className="text-sm font-semibold text-emerald-400">
-                  + {formatBRL(sale.commission)}
-                </span>
+
+              <div className="flex flex-wrap gap-2">
+                {["POV", "Hands-on", "Selfie frontal", "Provador"].map((fmt) => (
+                  <button
+                    key={fmt}
+                    onClick={() => {
+                      setFormat(fmt);
+                      generateStudio(selectedProduct, fmt, duration);
+                    }}
+                    className={`px-3 py-1 rounded-lg text-xs ${
+                      format === fmt ? "bg-orange-500 text-white" : "bg-zinc-800 text-zinc-300"
+                    }`}
+                  >
+                    {fmt}
+                  </button>
+                ))}
+                {["8s", "15s"].map((dur) => (
+                  <button
+                    key={dur}
+                    onClick={() => {
+                      setDuration(dur);
+                      generateStudio(selectedProduct, format, dur);
+                    }}
+                    className={`px-3 py-1 rounded-lg text-xs ${
+                      duration === dur ? "bg-zinc-100 text-zinc-950" : "bg-zinc-800 text-zinc-300"
+                    }`}
+                  >
+                    {dur}
+                  </button>
+                ))}
               </div>
-              {sale.purchaseTime && (
-                <p className="text-[11px] text-zinc-500">
-                  {new Date(sale.purchaseTime).toLocaleString("pt-BR")}
-                </p>
+
+              {loadingStudio ? (
+                <p className="text-xs text-zinc-400">Gerando roteiro e prompt...</p>
+              ) : (
+                studio && (
+                  <div className="space-y-2 text-xs">
+                    <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800">
+                      <p className="text-zinc-400 mb-1">Gancho</p>
+                      <p className="text-zinc-100">{studio.hook}</p>
+                    </div>
+                    <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800">
+                      <p className="text-zinc-400 mb-1">Roteiro</p>
+                      <p className="text-zinc-100">{studio.script}</p>
+                    </div>
+                    <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800">
+                      <p className="text-zinc-400 mb-1">Prompt de vídeo (9:16)</p>
+                      <p className="text-zinc-100">{studio.videoPrompt}</p>
+                    </div>
+                    <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800">
+                      <p className="text-zinc-400 mb-1">Legenda</p>
+                      <p className="text-zinc-100">{studio.caption}</p>
+                    </div>
+                  </div>
+                )
               )}
-            </article>
-          ))}
-      </section>
+            </div>
+          )}
+        </section>
+      )}
     </main>
   );
 }
