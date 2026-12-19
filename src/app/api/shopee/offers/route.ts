@@ -14,7 +14,7 @@ export async function POST(req: NextRequest) {
 
   if (!appId || !secret) {
     return NextResponse.json(
-      { error: "Configure SHOPEE_APP_ID e SHOPEE_APP_SECRET no .env.local" },
+      { error: "Configure SHOPEE_APP_ID e SHOPEE_APP_SECRET nas variáveis de ambiente." },
       { status: 500 }
     );
   }
@@ -49,28 +49,42 @@ export async function POST(req: NextRequest) {
       page,
       limit,
       keyword: keyword || undefined,
-      sortType: 2, // maior comissão / relevância conforme suporte do endpoint
+      sortType: 2,
     };
 
     const payload = JSON.stringify({ query, variables });
-    const timestamp = Math.floor(Date.now() / 1000);
-    const signature = signRequest(appId, secret, payload, timestamp);
 
-    const response = await fetch(SHOPEE_GRAPHQL_URL, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `SHA256 Credential=${appId}, Timestamp=${timestamp}, Signature=${signature}`,
-      },
-      body: payload,
-      cache: "no-store",
-    });
+    let response: Response | null = null;
+    let data: any = null;
 
-    const data = await response.json();
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        const timestamp = Math.floor(Date.now() / 1000);
+        const signature = signRequest(appId, secret, payload, timestamp);
 
-    if (!response.ok || data.errors) {
+        response = await fetch(SHOPEE_GRAPHQL_URL, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `SHA256 Credential=${appId}, Timestamp=${timestamp}, Signature=${signature}`,
+          },
+          body: payload,
+          cache: "no-store",
+          signal: AbortSignal.timeout(8000),
+        });
+
+        data = await response.json();
+        if (response.ok && !data?.errors) break;
+      } catch {
+        if (attempt === 2) {
+          throw new Error("Tempo limite excedido ao consultar a API da Shopee.");
+        }
+      }
+    }
+
+    if (!response || !response.ok || data?.errors) {
       return NextResponse.json(
-        { error: "Falha ao consultar a API da Shopee", details: data.errors ?? data },
+        { error: "Falha ao consultar a API da Shopee", details: data?.errors ?? data },
         { status: 502 }
       );
     }
@@ -87,7 +101,6 @@ export async function POST(req: NextRequest) {
       const sales = Number(node.sales ?? 0);
       const rating = Number(node.ratingStar ?? 0);
 
-      // Score simples: comissão absoluta + bônus de taxa + tração moderada de vendas
       const opportunityScore = Number(
         (commission * 1.4 + commissionRate * 2 + Math.log10(sales + 1) * 8 + rating * 3).toFixed(1)
       );
@@ -107,7 +120,10 @@ export async function POST(req: NextRequest) {
       };
     });
 
-    items.sort((a: { opportunityScore: number }, b: { opportunityScore: number }) => b.opportunityScore - a.opportunityScore);
+    items.sort(
+      (a: { opportunityScore: number }, b: { opportunityScore: number }) =>
+        b.opportunityScore - a.opportunityScore
+    );
 
     return NextResponse.json({ items });
   } catch (err) {
