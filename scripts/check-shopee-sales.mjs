@@ -56,7 +56,7 @@ async function fetchRecentConversions() {
       ) {
         nodes {
           conversionId
-          orderStatus
+         conversionStatus
           totalCommission
           orders {
             orderId
@@ -118,7 +118,7 @@ async function main() {
       `<b>Produto:</b> ${itemName}`,
       `<b>Valor:</b> R$ ${price}`,
       `<b>Comissão est.:</b> R$ ${comm}`,
-      `<b>Status:</b> ${conv.orderStatus || "Pendente"}`,
+      `<b>Status:</b> ${conv.conversionStatus || "Pendente"}`,
     ].join("\n");
 
     await sendTelegram(msg);
