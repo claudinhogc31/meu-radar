@@ -258,15 +258,16 @@ export default function MeuRadarPage() {
         }),
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setAiError(data?.error || "Erro ao gerar roteiros com IA.");
+        setAiError(data?.error || `Erro HTTP ${res.status} ao gerar roteiros com IA.`);
         return;
       }
 
       setAiResult(data.result || "");
-    } catch {
-      setAiError("Erro de rede ao chamar a IA.");
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : "falha desconhecida";
+      setAiError(`Falha na requisição para /api/studio/generate (${detail}).`);
     } finally {
       setAiLoading(false);
     }
@@ -922,4 +923,4 @@ export default function MeuRadarPage() {
       </main>
     </div>
   );
-}
+  }
