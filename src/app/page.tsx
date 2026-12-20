@@ -38,6 +38,12 @@ type StudioResult = {
   videoPrompt: string;
   caption: string;
   source: string;
+  compliance?: {
+    status: "approved" | "warning" | "blocked";
+    score: number;
+    alerts: string[];
+    suggestion: string;
+  };
 };
 
 const formatBRL = (value: number) =>
@@ -148,6 +154,68 @@ export default function Home() {
     }
   }
 
+  const STORAGE_KEY = 'meuradar_scheduled_posts_v1';
+
+const [sentToAgenda, setSentToAgenda] = useState(false);
+
+function handleSendToAgenda(data: {
+  productTitle: string;
+  affiliateUrl: string;
+  commission?: number;
+  caption: string;
+  hashtags?: string;
+  scheduledAt?: string;
+}) {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    const current = raw ? JSON.parse(raw) : [];
+    const list = Array.isArray(current) ? current : [];
+
+    const newPost = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      productTitle: data.productTitle.trim() || 'Produto Shopee',
+      affiliateUrl: data.affiliateUrl.trim() || 'https://shopee.com.br',
+      commission: Number(data.commission) || 0,
+      caption: data.caption.trim(),
+      hashtags: (data.hashtags || '#achadinhos #shopeevideo #achadinhosshopee').trim(),
+      scheduledAt: data.scheduledAt || '19:00',
+      status: 'scheduled',
+    };
+
+    localStorage.setItem(STORAGE_KEY, JSON.stringify([...list, newPost]));
+    setSentToAgenda(true);
+    setTimeout(() => setSentToAgenda(false), 2500);
+  } catch (err) {
+    console.error('Erro ao enviar para agenda:', err);
+  }
+}
+async function handleSendToTelegram() {
+  try {
+    const res = await fetch("/api/telegram/send", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        productTitle: selectedProduct?.productName || "Produto Shopee",
+        affiliateUrl: selectedProduct?.offerLink || "https://shopee.com.br",
+        commission: selectedProduct?.commissionValue || 0,
+        caption: studio?.caption || "",
+        hashtags: "#achadinhos #shopeevideo #achadinhosshopee",
+        scheduledAt: "19:00",
+        complianceStatus: studio?.compliance?.status || "approved",
+      }),
+    });
+
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      alert(data.error || "Erro ao enviar para o Telegram.");
+      return;
+    }
+
+    alert("✓ Enviado para o Telegram (meuradar_shopee_bot)!");
+  } catch {
+    alert("Erro de rede ao enviar para o Telegram.");
+  }
+}
   return (
     <main className="min-h-screen bg-zinc-950 text-zinc-100 px-4 py-6 max-w-2xl mx-auto font-sans">
       <header className="flex items-center justify-between mb-5">
@@ -410,26 +478,87 @@ export default function Home() {
               {loadingStudio ? (
                 <p className="text-xs text-zinc-400">Gerando roteiro e prompt...</p>
               ) : (
-                studio && (
-                  <div className="space-y-2 text-xs">
-                    <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800">
-                      <p className="text-zinc-400 mb-1">Gancho</p>
-                      <p className="text-zinc-100">{studio.hook}</p>
-                    </div>
-                    <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800">
-                      <p className="text-zinc-400 mb-1">Roteiro</p>
-                      <p className="text-zinc-100">{studio.script}</p>
-                    </div>
-                    <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800">
-                      <p className="text-zinc-400 mb-1">Prompt de vídeo (9:16)</p>
-                      <p className="text-zinc-100">{studio.videoPrompt}</p>
-                    </div>
-                    <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800">
-                      <p className="text-zinc-400 mb-1">Legenda</p>
-                      <p className="text-zinc-100">{studio.caption}</p>
-                    </div>
-                  </div>
-                )
+               studio && (
+  <div className="space-y-2 text-xs">
+    <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800">
+      <p className="text-zinc-400 mb-1">Gancho</p>
+      <p className="text-zinc-100">{studio.hook}</p>
+    </div>
+    <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800">
+      <p className="text-zinc-400 mb-1">Roteiro</p>
+      <p className="text-zinc-100">{studio.script}</p>
+    </div>
+    <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800">
+      <p className="text-zinc-400 mb-1">Prompt de vídeo (9:16)</p>
+      <p className="text-zinc-100">{studio.videoPrompt}</p>
+    </div>
+    <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800">
+      <p className="text-zinc-400 mb-1">Legenda</p>
+      <p className="text-zinc-100">{studio.caption}</p>
+    </div>
+      {studio.compliance && (
+  <div
+    className={`p-3 rounded-xl border text-xs space-y-1.5 ${
+      studio.compliance.status === "blocked"
+        ? "bg-red-500/10 border-red-500/30 text-red-200"
+        : studio.compliance.status === "warning"
+        ? "bg-amber-500/10 border-amber-500/30 text-amber-200"
+        : "bg-emerald-500/10 border-emerald-500/30 text-emerald-200"
+    }`}
+  >
+    <div className="flex items-center justify-between font-semibold">
+      <span>
+        {studio.compliance.status === "blocked"
+          ? "✕ Risco alto de bloqueio"
+          : studio.compliance.status === "warning"
+          ? "⚠ Atenção nas diretrizes"
+          : "✓ Aprovado nas diretrizes Shopee"}
+      </span>
+      <span>{studio.compliance.score}/100</span>
+    </div>
+
+    {studio.compliance.alerts.length > 0 && (
+      <ul className="list-disc list-inside space-y-0.5 text-[11px] opacity-90">
+        {studio.compliance.alerts.map((alert, i) => (
+          <li key={i}>{alert}</li>
+        ))}
+      </ul>
+    )}
+
+    {studio.compliance.suggestion && (
+      <p className="text-[11px] opacity-85">
+        <strong>Dica:</strong> {studio.compliance.suggestion}
+      </p>
+    )}
+  </div>
+)}          
+
+    <button
+      type="button"
+      onClick={() =>
+        handleSendToAgenda({
+          productTitle: selectedProduct?.productName || "Produto Shopee",
+          affiliateUrl: selectedProduct?.offerLink || "https://shopee.com.br",
+          commission: selectedProduct?.commissionValue || 0,
+          caption: studio.caption,
+          hashtags: "#achadinhos #shopeevideo #achadinhosshopee",
+          scheduledAt: "19:00",
+        })
+      }
+      className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white transition"
+    >
+      {sentToAgenda ? "✓ Enviado para a Agenda!" : "Enviar para Agenda"}
+    </button>
+
+    <button
+      type="button"
+      onClick={handleSendToTelegram}
+      className="w-full py-2.5 px-4 rounded-xl bg-sky-600 hover:bg-sky-500 text-xs font-semibold text-white transition"
+    >
+      Enviar para Telegram
+    </button>
+  </div>
+)
               )}
             </div>
           )}
