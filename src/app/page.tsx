@@ -135,6 +135,7 @@ export default function Home() {
     setSelectedProduct(item);
     setLoadingStudio(true);
     setStudio(null);
+
     try {
       const res = await fetch("/api/studio", {
         method: "POST",
@@ -147,8 +148,22 @@ export default function Home() {
           duration: nextDuration,
         }),
       });
-      const data = await res.json();
+
+      const data = await res.json().catch(() => null);
+
+      if (!res.ok) {
+        alert(data?.error || `Erro na API /api/studio (HTTP ${res.status})`);
+        return;
+      }
+
       setStudio(data);
+
+      // Rola a tela suavemente para baixo assim que o card abrir
+      setTimeout(() => {
+        window.scrollTo({ top: document.body.scrollHeight, behavior: "smooth" });
+      }, 100);
+    } catch (err) {
+      alert(err instanceof Error ? `Erro ao gerar roteiro: ${err.message}` : "Erro de rede ao gerar roteiro.");
     } finally {
       setLoadingStudio(false);
     }
