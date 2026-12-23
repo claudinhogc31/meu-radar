@@ -58,6 +58,56 @@ const statusStyle: Record<string, string> = {
   CANCELLED: "bg-rose-500/15 text-rose-400 border-rose-500/30",
 };
 
+const AUTO_SCHEDULE_SLOTS = ["09:00", "12:00", "15:00", "18:00", "20:00", "21:30"];
+
+function getBrazilDateParts(date = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Sao_Paulo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(date);
+
+  const map = Object.fromEntries(parts.map((p) => [p.type, p.value]));
+  return {
+    dateStr: `${map.year}-${map.month}-${map.day}`,
+    minutes: Number(map.hour) * 60 + Number(map.minute),
+  };
+}
+
+function getNextAutoSchedule(existingKeys: string[] = []) {
+  const now = new Date();
+  const today = getBrazilDateParts(now);
+
+  for (const time of AUTO_SCHEDULE_SLOTS) {
+    const [h, m] = time.split(":").map(Number);
+    const key = `${today.dateStr} ${time}`;
+    if (h * 60 + m > today.minutes + 15 && !existingKeys.includes(key)) {
+      return { date: today.dateStr, time, scheduledAt: `${today.dateStr}T${time}:00-03:00` };
+    }
+  }
+
+  for (let offset = 1; offset <= 7; offset++) {
+    const future = new Date(now.getTime() + offset * 86400000);
+    const day = getBrazilDateParts(future);
+    for (const time of AUTO_SCHEDULE_SLOTS) {
+      const key = `${day.dateStr} ${time}`;
+      if (!existingKeys.includes(key)) {
+        return { date: day.dateStr, time, scheduledAt: `${day.dateStr}T${time}:00-03:00` };
+      }
+    }
+  }
+
+  const fallbackDay = getBrazilDateParts(new Date(now.getTime() + 86400000));
+  return {
+    date: fallbackDay.dateStr,
+    time: AUTO_SCHEDULE_SLOTS[0],
+    scheduledAt: `${fallbackDay.dateStr}T${AUTO_SCHEDULE_SLOTS[0]}:00-03:00`,
+  };
+}
 export default function Home() {
   const [tab, setTab] = useState<"vendas" | "radar">("vendas");
 

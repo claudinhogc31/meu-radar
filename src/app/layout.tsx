@@ -1,18 +1,13 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
-export const metadata: Metadata = {
-  title: "MeuRadar · Suite Shopee Afiliados",
-  description: "Radar de produtos, espionagem de anúncios e Studio com IA.",
-  manifest: "/manifest.json",
-  icons: {
-    icon: "/icon.svg",
-    apple: "/icon.svg",
-  },
+export const metadata = {
+  title: "MeuRadar",
+  description: "Afiliados Shopee • Vendas & Radar",
   appleWebApp: {
     capable: true,
-    statusBarStyle: "black-translucent",
     title: "MeuRadar",
+    statusBarStyle: "black-translucent",
   },
 };
 
