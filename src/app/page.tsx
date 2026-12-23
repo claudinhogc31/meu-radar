@@ -222,7 +222,34 @@ export default function Home() {
     }
   }
 
-  function handleSendToAgenda(data: {
+  function resolveScheduleSlot(explicitTime?: string) {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    const current = raw ? JSON.parse(raw) : [];
+    const list = Array.isArray(current) ? current : [];
+    const today = getBrazilDateParts();
+
+    if (explicitTime && explicitTime.trim()) {
+      const cleanTime = explicitTime.trim();
+      return {
+        date: today.dateStr,
+        time: cleanTime,
+        scheduledAt: `${today.dateStr}T${cleanTime}:00-03:00`,
+        list,
+      };
+    }
+
+    // Mapeia os horários já agendados hoje (formato "YYYY-MM-DD HH:mm")
+    const existingKeys = list.map((p: { scheduledAt?: string }) =>
+      p.scheduledAt && p.scheduledAt.includes("T")
+        ? p.scheduledAt.slice(0, 16).replace("T", " ")
+        : `${today.dateStr} ${p.scheduledAt || ""}`
+    );
+
+    const nextSlot = getNextAutoSchedule(existingKeys);
+    return { ...nextSlot, list };
+  }
+
+  async function handleSendToAgenda(data: {
     productTitle: string;
     affiliateUrl: string;
     commission?: number;
@@ -231,9 +258,12 @@ export default function Home() {
     scheduledAt?: string;
   }) {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      const current = raw ? JSON.parse(raw) : [];
-      const list = Array.isArray(current) ? current : [];
+      const slot = resolveScheduleSlot(data.scheduledAt);
+      const isToday = slot.date === getBrazilDateParts().dateStr;
+      // Na fila visual, mostra "15:00" se for hoje ou "24/12 09:00" se caiu para outro dia
+      const displayTime = isToday
+        ? slot.time
+        : `${slot.date.slice(8, 10)}/${slot.date.slice(5, 7)} ${slot.time}`;
 
       const newPost = {
         id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -242,13 +272,26 @@ export default function Home() {
         commission: Number(data.commission) || 0,
         caption: data.caption.trim(),
         hashtags: (data.hashtags || "#achadinhos #shopeevideo #achadinhosshopee").trim(),
-        scheduledAt: data.scheduledAt || "19:00",
+        scheduledAt: displayTime,
         status: "scheduled",
       };
 
-      localStorage.setItem(STORAGE_KEY, JSON.stringify([...list, newPost]));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify([...slot.list, newPost]));
       setSentToAgenda(true);
       setTimeout(() => setSentToAgenda(false), 2500);
+
+      // Também grava no GitHub (schedules.json) para o bot avisar no iPhone na hora certa
+      fetch("/api/schedule", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          productName: newPost.productTitle,
+          format: format || "POV",
+          caption: `${newPost.caption}\n\n${newPost.hashtags}`,
+          offerLink: newPost.affiliateUrl,
+          scheduledAt: slot.scheduledAt,
+        }),
+      }).catch((err) => console.error("Erro ao sincronizar lembrete:", err));
     } catch (err) {
       console.error("Erro ao enviar para agenda:", err);
     }
@@ -256,6 +299,7 @@ export default function Home() {
 
   async function handleSendToTelegram() {
     try {
+      const slot = resolveScheduleSlot();
       const res = await fetch("/api/telegram/send", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -265,7 +309,7 @@ export default function Home() {
           commission: selectedProduct?.commissionValue || 0,
           caption: studio?.caption || "",
           hashtags: "#achadinhos #shopeevideo #achadinhosshopee",
-          scheduledAt: "19:00",
+          scheduledAt: slot.time,
           complianceStatus: studio?.compliance?.status || "approved",
         }),
       });
@@ -273,12 +317,9 @@ export default function Home() {
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
         alert(data.error || "Erro ao enviar para o Telegram.");
-        return;
       }
-
-      alert("✓ Enviado para o Telegram (meuradar_shopee_bot)!");
-    } catch {
-      alert("Erro de rede ao enviar para o Telegram.");
+    } catch (err) {
+      console.error("Erro ao enviar para o Telegram:", err);
     }
   }
 
@@ -615,7 +656,6 @@ export default function Home() {
                           commission: selectedProduct?.commissionValue || 0,
                           caption: studio.caption,
                           hashtags: "#achadinhos #shopeevideo #achadinhosshopee",
-                          scheduledAt: "19:00",
                         })
                       }
                       className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white transition"
