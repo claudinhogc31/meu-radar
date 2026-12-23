@@ -1,13 +1,15 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
-export const metadata = {
-  title: "MeuRadar",
-  description: "Afiliados Shopee • Vendas & Radar",
+export const metadata: Metadata = {
+  // ... resto do seu metadata
+  icons: {
+    apple: "/apple-touch-icon.png",
+  },
   appleWebApp: {
     capable: true,
     title: "MeuRadar",
-    statusBarStyle: "black-translucent",
+    statusBarStyle: "default",
   },
 };
 
