@@ -5,7 +5,13 @@ const BOT_TOKEN = (process.env.TELEGRAM_BOT_TOKEN || "").trim();
 const CHAT_ID = (process.env.TELEGRAM_CHAT_ID || "").trim();
 const filePath = path.join(process.cwd(), "schedules.json");
 
-if (!BOT_TOKEN || !CHAT_ID || !fs.existsSync(filePath)) {
+if (!BOT_TOKEN || !CHAT_ID) {
+  console.error("Faltando TELEGRAM_BOT_TOKEN ou TELEGRAM_CHAT_ID nos Secrets do GitHub!");
+  process.exit(1);
+}
+
+if (!fs.existsSync(filePath)) {
+  console.log("schedules.json não encontrado:", filePath);
   process.exit(0);
 }
 
@@ -13,10 +19,19 @@ const schedules = JSON.parse(fs.readFileSync(filePath, "utf8"));
 const now = Date.now();
 let changed = false;
 
+console.log(`Encontrados ${schedules.length} agendamento(s).`);
+
 for (const item of schedules) {
-  if (item.notified) continue;
+  if (item.notified) {
+    console.log(`Pulando ${item.id}: já notificado.`);
+    continue;
+  }
+
   const scheduledAt = new Date(item.scheduledAt).getTime();
-  if (Number.isNaN(scheduledAt)) continue;
+  if (Number.isNaN(scheduledAt)) {
+    console.log(`Data inválida em ${item.id}:`, item.scheduledAt);
+    continue;
+  }
 
   if (now >= scheduledAt - 5 * 60 * 1000) {
     const text =
@@ -38,13 +53,19 @@ for (const item of schedules) {
     });
 
     if (res.ok) {
+      console.log(`Enviado com sucesso: ${item.id}`);
       item.notified = true;
       item.notifiedAt = new Date().toISOString();
       changed = true;
+    } else {
+      console.error(`Erro Telegram (${res.status}):`, await res.text());
     }
+  } else {
+    console.log(`Ainda não é hora de ${item.id}: ${item.scheduledAt}`);
   }
 }
 
 if (changed) {
   fs.writeFileSync(filePath, JSON.stringify(schedules, null, 2) + "\n", "utf8");
+  console.log("schedules.json atualizado.");
 }
