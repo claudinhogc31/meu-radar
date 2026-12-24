@@ -4,7 +4,8 @@ import "./globals.css";
 export const metadata: Metadata = {
   // ... resto do seu metadata
   icons: {
-    apple: "/apple-touch-icon.png",
+    icon: "/apple-touch-icon.png?v=2",
+    apple: "/apple-touch-icon.png?v=2",
   },
   appleWebApp: {
     capable: true,
