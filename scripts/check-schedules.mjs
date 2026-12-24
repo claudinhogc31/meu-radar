@@ -15,6 +15,12 @@ if (!fs.existsSync(filePath)) {
   process.exit(0);
 }
 
+const escapeHtml = (str = "") =>
+  String(str)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+
 const schedules = JSON.parse(fs.readFileSync(filePath, "utf8"));
 const now = Date.now();
 let changed = false;
@@ -34,22 +40,48 @@ for (const item of schedules) {
   }
 
   if (now >= scheduledAt - 5 * 60 * 1000) {
-    const text =
-      `⏰ <b>Lembrete MeuRadar (Shopee Video)</b>\n\n` +
-      `📦 <b>Produto:</b> ${item.productName}\n` +
-      (item.format ? `🎬 <b>Formato:</b> ${item.format}\n` : "") +
-      (item.caption ? `📝 <b>Legenda:</b> ${item.caption}\n` : "") +
-      (item.offerLink ? `🔗 <a href="${item.offerLink}">Abrir oferta</a>` : "");
+    const productName = item.productName || item.productTitle || "Produto Shopee";
+    const offerLink = item.offerLink || item.affiliateUrl || "";
+    const hashtags = item.hashtags || "#achadinhos #shopeevideo #achadinhosshopee";
+    const fullCaption = item.caption ? `${item.caption}\n\n${hashtags}` : "";
+
+    const lines = [
+      `⏰ <b>Hora de postar • MeuRadar</b>`,
+      ``,
+      `📦 <b>Produto:</b> ${escapeHtml(productName)}`,
+    ];
+
+    if (item.format) {
+      lines.push(`🎬 <b>Formato:</b> ${escapeHtml(item.format)}`);
+    }
+
+    if (item.commission) {
+      lines.push(`💰 <b>Comissão est.:</b> R$ ${Number(item.commission).toFixed(2).replace(".", ",")}`);
+    }
+
+    if (fullCaption) {
+      lines.push(``);
+      lines.push(`📝 <b>Toque para copiar legenda + #:</b>`);
+      lines.push(`<pre>${escapeHtml(fullCaption)}</pre>`);
+    }
+
+    const payload = {
+      chat_id: CHAT_ID,
+      text: lines.join("\n"),
+      parse_mode: "HTML",
+      disable_web_page_preview: true,
+    };
+
+    if (offerLink) {
+      payload.reply_markup = {
+        inline_keyboard: [[{ text: "🔗 Abrir oferta na Shopee", url: offerLink }]],
+      };
+    }
 
     const res = await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/sendMessage`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        chat_id: CHAT_ID,
-        text,
-        parse_mode: "HTML",
-        disable_web_page_preview: true,
-      }),
+      body: JSON.stringify(payload),
     });
 
     if (res.ok) {
