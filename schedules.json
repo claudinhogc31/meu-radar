@@ -18,7 +18,8 @@
     "offerLink": "https://s.shopee.com.br/AAJks8qUcx",
     "commission": 0,
     "scheduledAt": "2026-12-24T15:00:00-03:00",
-    "notified": false
+    "notified": true,
+    "notifiedAt": "2026-12-24T18:23:42.953Z"
   },
   {
     "id": "4b5ec2ca-2f0f-438b-b849-90011f7b94d7",
