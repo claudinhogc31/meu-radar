@@ -130,6 +130,25 @@ export default function Home() {
   const [studio, setStudio] = useState<StudioResult | null>(null);
   const [loadingStudio, setLoadingStudio] = useState<boolean>(false);
   const [sentToAgenda, setSentToAgenda] = useState<boolean>(false);
+  const [copiedField, setCopiedField] = useState<string | null>(null);
+
+  const handleCopy = async (text: string, field: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedField(field);
+      setTimeout(() => setCopiedField(null), 2000);
+    } catch {
+      // Fallback para iOS caso clipboard bloqueie
+      const el = document.createElement("textarea");
+      el.value = text;
+      document.body.appendChild(el);
+      el.select();
+      document.execCommand("copy");
+      document.body.removeChild(el);
+      setCopiedField(field);
+      setTimeout(() => setCopiedField(null), 2000);
+    }
+  };
 
   const loadSales = useCallback(async (selectedDays: number) => {
     setLoadingSales(true);
@@ -591,7 +610,7 @@ export default function Home() {
               {loadingStudio ? (
                 <p className="text-xs text-zinc-400">Gerando roteiro e prompt...</p>
               ) : (
-                studio && (
+              studio && (
                   <div className="space-y-2 text-xs">
                     <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800">
                       <p className="text-zinc-400 mb-1">Gancho</p>
@@ -601,51 +620,66 @@ export default function Home() {
                       <p className="text-zinc-400 mb-1">Roteiro</p>
                       <p className="text-zinc-100">{studio.script}</p>
                     </div>
-                    <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800">
-                      <p className="text-zinc-400 mb-1">Prompt de vídeo (9:16)</p>
+                    <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-zinc-400">Prompt de vídeo (9:16)</p>
+                        <button
+                          type="button"
+                          onClick={() => handleCopy(studio.videoPrompt, "prompt")}
+                          className="px-2.5 py-1 rounded-md bg-orange-500/20 text-orange-300 border border-orange-500/30 hover:bg-orange-500/30 text-[11px] font-medium"
+                        >
+                          {copiedField === "prompt" ? "✓ Copiado!" : "Copiar Prompt"}
+                        </button>
+                      </div>
                       <p className="text-zinc-100">{studio.videoPrompt}</p>
+
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {selectedProduct.imageUrl && (
+                          <a
+                            href={selectedProduct.imageUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="px-2.5 py-1 rounded-md bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px]"
+                          >
+                            Abrir foto
+                          </a>
+                        )}
+                        <a
+                          href="https://app.klingai.com/global/image-to-video"
+                          target="_blank"
+                          rel="noreferrer"
+                          className="px-2.5 py-1 rounded-md bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px]"
+                        >
+                          Abrir Kling
+                        </a>
+                        <a
+                          href="https://hailuoai.video/"
+                          target="_blank"
+                          rel="noreferrer"
+                          className="px-2.5 py-1 rounded-md bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px]"
+                        >
+                          Abrir Hailuo
+                        </a>
+                      </div>
                     </div>
-                    <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800">
-                      <p className="text-zinc-400 mb-1">Legenda</p>
+                    <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-zinc-400">Legenda</p>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleCopy(
+                              `${studio.caption}\n\n#achadinhos #shopeevideo #achadinhosshopee`,
+                              "caption"
+                            )
+                          }
+                          className="px-2.5 py-1 rounded-md bg-zinc-800 text-zinc-200 hover:bg-zinc-700 text-[11px] font-medium"
+                        >
+                          {copiedField === "caption" ? "✓ Copiada!" : "Copiar Legenda + #"}
+                        </button>
+                      </div>
                       <p className="text-zinc-100">{studio.caption}</p>
                     </div>
-
-                    {studio.compliance && (
-                      <div
-                        className={`p-3 rounded-xl border text-xs space-y-1.5 ${
-                          studio.compliance.status === "blocked"
-                            ? "bg-red-500/10 border-red-500/30 text-red-200"
-                            : studio.compliance.status === "warning"
-                            ? "bg-amber-500/10 border-amber-500/30 text-amber-200"
-                            : "bg-emerald-500/10 border-emerald-500/30 text-emerald-200"
-                        }`}
-                      >
-                        <div className="flex items-center justify-between font-semibold">
-                          <span>
-                            {studio.compliance.status === "blocked"
-                              ? "✕ Risco alto de bloqueio"
-                              : studio.compliance.status === "warning"
-                              ? "⚠ Atenção nas diretrizes"
-                              : "✓ Aprovado nas diretrizes Shopee"}
-                          </span>
-                          <span>{studio.compliance.score}/100</span>
-                        </div>
-
-                        {studio.compliance.alerts.length > 0 && (
-                          <ul className="list-disc list-inside space-y-0.5 text-[11px] opacity-90">
-                            {studio.compliance.alerts.map((alert, i) => (
-                              <li key={i}>{alert}</li>
-                            ))}
-                          </ul>
-                        )}
-
-                        {studio.compliance.suggestion && (
-                          <p className="text-[11px] opacity-85">
-                            <strong>Dica:</strong> {studio.compliance.suggestion}
-                          </p>
-                        )}
-                      </div>
-                    )}
 
                     <button
                       type="button"
